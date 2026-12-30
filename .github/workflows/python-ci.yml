@@ -1,0 +1,56 @@
+# 다른 레포가 불러 쓰는 검사: Python. 사용법은 README.md
+name: python-ci
+on:
+  workflow_call:
+    inputs:
+      python-version: { type: string, default: "3.13" }
+      working-directory: { type: string, default: "." }
+      format: { type: boolean, default: true, description: ruff format --check }
+      lint: { type: boolean, default: true, description: ruff check }
+      ruff-select: { type: string, default: "", description: "볼 규칙. 비우면 레포의 설정이나 ruff 의 기본값" }
+      test: { type: boolean, default: true, description: pytest }
+      requirements: { type: string, default: requirements.txt, description: pytest 와 필요한 패키지를 적은 파일 }
+permissions:
+  contents: read
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: 도구 받기
+        env:
+          VERSION: 0.17.8
+          SHA256: eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 --max-time 120 -o "$RUNNER_TEMP/ruff.tgz" "https://github.com/astral-sh/ruff/releases/download/${VERSION}/ruff-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${SHA256}  $RUNNER_TEMP/ruff.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/ruff.tgz" -C "$RUNNER_TEMP/bin" --strip-components=1
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: 형식
+        if: ${{ inputs.format }}
+        run: ruff format --check --diff .
+      - name: lint
+        if: ${{ inputs.lint }}
+        env:
+          SELECT: ${{ inputs.ruff-select }}
+        run: |
+          if [ -n "$SELECT" ]; then ruff check --select "$SELECT" .; else ruff check .; fi
+      - name: 설치
+        if: ${{ inputs.test }}
+        env:
+          REQUIREMENTS: ${{ inputs.requirements }}
+        run: python -m pip install --quiet --disable-pip-version-check -r "$REQUIREMENTS"
+      - name: 테스트
+        if: ${{ inputs.test }}
+        run: python -m pytest -q

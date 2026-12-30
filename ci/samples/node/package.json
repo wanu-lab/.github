@@ -1,0 +1,15 @@
+{
+  "name": "ci-sample",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "node tools/check.js lint",
+    "format:check": "node tools/check.js format",
+    "test": "node --test",
+    "build": "node tools/build.js"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

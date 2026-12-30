@@ -1,0 +1,61 @@
+# 다른 레포가 불러 쓰는 검사: Node.js. 사용법은 README.md
+name: node-ci
+on:
+  workflow_call:
+    inputs:
+      node-version: { type: string, default: "24" }
+      working-directory: { type: string, default: "." }
+      lint: { type: boolean, default: true, description: npm run lint }
+      format: { type: boolean, default: true, description: "npm run format:check" }
+      typecheck: { type: boolean, default: true, description: tsc --noEmit }
+      test: { type: boolean, default: true, description: npm run test }
+      build: { type: boolean, default: true, description: npm run build }
+      mongodb: { type: boolean, default: false, description: 빈 MongoDB 를 띄우고 build 에 가짜 주소를 준다 }
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    services:
+      mongo:
+        # 이름이 비면 띄우지 않는다. mongo:7 의 2026-12-30 내용으로 고정
+        image: ${{ inputs.mongodb && 'mongo:7@sha256:2e7d41a1f44c2298ee549ab9be485f1e09fc80864b39d55b2a738d7bd8651208' || '' }}
+        ports: ["27017:27017"]
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+          package-manager-cache: false
+      - name: 설치
+        run: npm ci --no-audit --no-fund
+      - name: lint
+        if: ${{ inputs.lint }}
+        run: npm run lint
+      - name: 형식
+        if: ${{ inputs.format }}
+        run: npm run format:check
+      - name: 타입
+        if: ${{ inputs.typecheck }}
+        run: npx --no-install tsc --noEmit
+      - name: 테스트
+        if: ${{ inputs.test }}
+        run: npm run test
+      - name: build
+        if: ${{ inputs.build }}
+        env:
+          USE_MONGODB: ${{ inputs.mongodb }}
+        run: |
+          if [ "$USE_MONGODB" = true ]; then
+            export MONGODB_URI=mongodb://localhost:27017 MONGODB_DB=ci
+          fi
+          npm run build
