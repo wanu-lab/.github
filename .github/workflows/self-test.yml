@@ -1,0 +1,63 @@
+# 이 레포의 검사 파일을 검사한다. 불러 쓰는 레포가 깨지기 전에 여기서 먼저 빨간색이 되게 한다.
+name: self-test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: self-test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # 문법, 안전 규칙, 그리고 「틀린 것을 정말 빨간색으로 만드는가」
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: 도구 받기
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL --retry 3 --max-time 120 -o "$RUNNER_TEMP/actionlint.tgz" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz"
+          echo "${SHA256}  $RUNNER_TEMP/actionlint.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tgz" -C "$RUNNER_TEMP/bin" actionlint
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          python -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r ci/requirements.txt
+      - name: 문법
+        run: actionlint -color
+      - name: 안전 규칙
+        run: python ci/check_rules.py .github/workflows
+      - name: 틀린 것이 빨간색이 되는지
+        run: python ci/test_cases.py
+  # 다른 레포와 같은 방법으로 직접 불러 본다. 모두 초록색이어야 한다
+  secrets:
+    uses: ./.github/workflows/secret-scan.yml
+  node:
+    uses: ./.github/workflows/node-ci.yml
+    with:
+      working-directory: ci/samples/node
+      mongodb: true
+  node-no-db:
+    uses: ./.github/workflows/node-ci.yml
+    with:
+      working-directory: ci/samples/node
+  python:
+    uses: ./.github/workflows/python-ci.yml
+    with:
+      working-directory: ci/samples/python
